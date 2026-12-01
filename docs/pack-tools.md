@@ -96,6 +96,61 @@ A GSP may provide additional middleware software such as RTOS, communication sta
 
 - [MDK-Middleware](https://github.com/ARM-software/MDK-Middleware) available on [www.keil.arm.com/packs/mdk-middleware-keil](https://www.keil.arm.com/packs/mdk-middleware-keil/overview/).
 
+### Create a Zephyr-Compatible Pack
+
+A software pack can also expose its content as a [Zephyr module](https://docs.zephyrproject.org/latest/develop/modules.html). This allows a Zephyr application to use the installed pack directly, without copying its sources or depending on a separate repository checkout.
+
+Add the following files to the root of the pack:
+
+```text
+zephyr/
+  module.yml
+  CMakeLists.txt
+  Kconfig
+```
+
+The `zephyr/module.yml` file identifies the module and locates its build-system integration files. Specify a stable module name so that it does not depend on the pack installation directory.
+
+```yml
+name: vendor-pack-name
+build:
+  cmake: zephyr
+  kconfig: zephyr/Kconfig
+```
+
+Use `zephyr/Kconfig` to expose the pack's features as configuration options and to express their dependencies. Use `zephyr/CMakeLists.txt` to add the corresponding source files, include directories, and compile definitions to the Zephyr build. All referenced paths should be relative to the pack root so that the installed pack remains relocatable.
+
+When the pack already describes selectable software in its PDSC file, keep the Zephyr configuration aligned with the PDSC components:
+
+- Map selectable components to Kconfig options.
+- Preserve component dependencies with Kconfig `depends on` or `select` statements.
+- Add only the source files, include paths, and definitions associated with the selected options.
+- Exclude compiler-specific files that are not applicable to a Zephyr toolchain.
+
+For packs with many components, generate `Kconfig` and `CMakeLists.txt` from the populated PDSC file. The [ExecuTorch CMSIS-Pack generator](https://github.com/MatthiasHertelArm/executorch/tree/main/backends/arm/cmsis_pack) is an example: it generates the Zephyr module from the component definitions and includes the resulting `zephyr` directory in the pack archive.
+
+A *csolution project* can pass the installed pack directory to the Zephyr build using the [`$Pack(vendor::name)$`](YML-Input-Format.md#access-sequences) Access Sequence:
+
+```yml
+solution:
+  packs:
+    - pack: Vendor::PackName
+
+  projects:
+    - west:
+        app-path: ./app
+        west-defs:
+          - EXTRA_ZEPHYR_MODULES: $Pack(Vendor::PackName)$
+```
+
+The `EXTRA_ZEPHYR_MODULES` definition adds the pack root to the modules discovered by Zephyr. Zephyr then reads `zephyr/module.yml` and includes the referenced Kconfig and CMake files.
+
+Validate a Zephyr-compatible pack at three levels:
+
+1. Run `packchk` to validate the PDSC and all files referenced by the pack.
+2. Check that the final `*.pack` archive contains `zephyr/module.yml`, `zephyr/CMakeLists.txt`, and `zephyr/Kconfig`, and that their paths remain valid after installation or extraction.
+3. Configure and build a Zephyr application using the installed pack through `EXTRA_ZEPHYR_MODULES`.
+
 ### Hints for Pack Creation
 
 Several [tools and scripts](https://github.com/Open-CMSIS-Pack#ready-to-use-tools) help to automate the pack creation and are used in these hands-on tutorials.
